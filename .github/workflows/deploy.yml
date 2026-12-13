@@ -30,6 +30,7 @@ jobs:
       - name: Deploy new container
         run: |
           docker run -d \
+            --init \
             --name "${{env.DOCKER_IMAGE}}" \
             --network main_network \
             --restart=always \
