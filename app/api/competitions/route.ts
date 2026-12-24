@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { auth } from '@/lib/auth';
 
-// GET /api/competitions - List all competitions
+// GET /api/competitions - List all competitions (public, read-only)
 export async function GET() {
     const competitions = await prisma.competition.findMany({
         orderBy: { createdAt: 'desc' },
@@ -16,15 +17,18 @@ export async function GET() {
 
 // POST /api/competitions - Create a new competition
 export async function POST(request: Request) {
+    // Identity comes from the authenticated session, never from the request body.
+    const session = await auth();
+    const userId = session?.user?.id;
+    if (!userId) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
     const body = await request.json();
-    const { name, playerNames, userId } = body; // userId from authenticated session
+    const { name, playerNames } = body;
 
     if (!name || !playerNames || !Array.isArray(playerNames)) {
         return NextResponse.json({ error: 'Invalid input' }, { status: 400 });
-    }
-
-    if (!userId) {
-        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     // Transaction to create players (if not exist) and competition
@@ -59,4 +63,3 @@ export async function POST(request: Request) {
 
     return NextResponse.json(result);
 }
-
