@@ -1,15 +1,35 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { auth } from '@/lib/auth';
 import { calculateScore } from '@/lib/scoring';
 
 // POST /api/scores - Submit scores for a round
 export async function POST(request: Request) {
+    // Only the creator of the round's competition may submit scores.
+    const session = await auth();
+    const userId = session?.user?.id;
+    if (!userId) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
     const body = await request.json();
     const { roundId, scores } = body;
     // scores is array of { playerId, inputTotalScore, isRejoin }
 
     if (!roundId || !scores || !Array.isArray(scores)) {
         return NextResponse.json({ error: 'Invalid input' }, { status: 400 });
+    }
+
+    // Ownership check: the round must belong to a competition this user created.
+    const ownerRound = await prisma.round.findUnique({
+        where: { id: roundId },
+        select: { competition: { select: { creatorId: true } } }
+    });
+    if (!ownerRound) {
+        return NextResponse.json({ error: 'Round not found' }, { status: 404 });
+    }
+    if (ownerRound.competition.creatorId !== userId) {
+        return NextResponse.json({ error: 'Forbidden: Only the creator can submit scores' }, { status: 403 });
     }
 
     const results = [];
@@ -55,7 +75,7 @@ export async function POST(request: Request) {
             }
         }
 
-        // If Rejoin, the game score is just the inputTotalScore (since they started from 0 effectively for this leg? 
+        // If Rejoin, the game score is just the inputTotalScore (since they started from 0 effectively for this leg?
         // Wait, user said: "Rejoin 的話就是不用扣除前面總和的意思" -> "If Rejoin, do not deduct previous total".
         // So if Rejoin, Game Score = Input Total.
         // If NOT Rejoin, Game Score = Input Total - Previous Total.
@@ -68,7 +88,7 @@ export async function POST(request: Request) {
         }
 
         // 3. Create Score
-        // Check if score for this gameIndex already exists? Ideally yes, update it. 
+        // Check if score for this gameIndex already exists? Ideally yes, update it.
         // But for simplicity, let's assume we are creating new ones or replacing.
         // Let's use upsert or just create. Given the flow, simple create is risky if they double submit.
         // Let's try to find existing score for this gameIndex and update it, or create new.
